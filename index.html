@@ -4,34 +4,31 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>QR Check-In</title>
+
   <script src="https://unpkg.com/html5-qrcode"></script>
   <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@700&family=Open+Sans&display=swap" rel="stylesheet">
+
   <style>
-    /* Color Palette */
     :root {
-      --primary-color: #1a1a1a; /* Dark background */
-      --secondary-color: #ffffff; /* White text */
-      --accent-color: #ffcc00; /* Accent color */
-      --error-color: #ff4d4f; /* Error color */
-      --success-color: #52c41a; /* Success color */
+      --primary-color: #1a1a1a;
+      --secondary-color: #ffffff;
+      --accent-color: #ffcc00;
+      --error-color: #ff4d4f;
+      --success-color: #52c41a;
     }
 
     body {
       margin: 0;
-      font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+      font-family: Helvetica, Arial, sans-serif;
       background-color: var(--primary-color);
       color: var(--secondary-color);
       display: flex;
       flex-direction: column;
       align-items: center;
-      justify-content: flex-start;
-      min-height: 100vh;
       padding: 20px;
     }
 
     h1 {
-      font-size: 2rem;
-      margin-bottom: 20px;
       color: var(--accent-color);
     }
 
@@ -42,189 +39,203 @@
       aspect-ratio: 1;
       border-radius: 12px;
       overflow: hidden;
-      margin: 0 auto;
-      box-shadow: 0 0 15px rgba(0,0,0,0.2);
-      background-color: #fff;
+      background: #fff;
     }
 
     #reader {
       width: 100%;
-      max-width: 400px;
-      aspect-ratio: 1;
-      border-radius: 12px;
-      overflow: hidden;
-      margin: 0 auto;
-      box-shadow: 0 0 15px rgba(0,0,0,0.2);
-      background-color: #fff;
+      height: 100%;
     }
 
     #scanner-overlay {
       position: absolute;
-      top: 0;
-      left: 0;
-      width: 100%;
-      height: 100%;
-      background-color: rgba(0, 0, 0, 0.5);
-      color: white;
-      font-size: 1.2rem;
-      display: flex;
+      inset: 0;
+      background: rgba(0,0,0,0.6);
+      display: none;
       align-items: center;
       justify-content: center;
-      border-radius: 12px;
-      display: none;
+      font-size: 1.1rem;
     }
 
     #result, #error {
-      font-family: 'Oswald', sans-serif;
-      margin-top: 20px;
-      font-size: 1.2rem;
-      text-align: center;
-      padding: 10px 20px;
-      max-width: 90%;
-      word-wrap: break-word;
+      margin-top: 15px;
+      padding: 10px 15px;
       border-radius: 8px;
+      max-width: 90%;
+      text-align: center;
+      word-break: break-word;
     }
 
-    #result {
-      background-color: var(--success-color);
-      color: #fff;
-    }
+    #result { background: var(--success-color); display:none; }
+    #error { background: var(--error-color); display:none; }
 
-    #error {
-      background-color: var(--error-color);
-      color: #fff;
+    #debug {
+      margin-top: 20px;
+      font-size: 12px;
+      background: #111;
+      padding: 10px;
+      border-radius: 8px;
+      max-width: 400px;
+      white-space: pre-wrap;
+      color: #ccc;
+      display: none;
     }
-
-    #logo {
-      max-width: 200px;
-      height: auto;
-      margin-bottom: 20px;
-    }
-
-    @media (max-width: 600px) {
-      h1 {
-        font-family: 'Oswald', sans-serif;
-        font-size: 1.5rem;
-      }
-      .tagline {
-        font-family: 'Open Sans', sans-serif;
-        font-size: 1.2rem;
-      }
-    }    
   </style>
 </head>
+
 <body>
-  <img src="assets/PatriotSG_Logo-colour-light.avif" alt="Logo" id="logo" />
-  <h1 class="tagline">Scan Guest QR Code</h1>
+  <h1>Scan Guest QR Code</h1>
+
   <div id="scanner-wrapper">
     <div id="reader"></div>
-    <div id="scanner-overlay">Please wait...</div>
+    <div id="scanner-overlay">Processing...</div>
   </div>
-  <div id="result" style="display:none;"></div>
-  <div id="error" style="display:none;"></div>
 
-  <script>
-    const urlParams = new URLSearchParams(window.location.search);
-    const eventId = urlParams.get("eventId");
+  <div id="result"></div>
+  <div id="error"></div>
+  <div id="debug"></div>
 
-    if (!eventId) {
-      const errorDiv = document.getElementById('error');
-      errorDiv.innerText = "Missing eventId in URL.";
+<script>
+  const urlParams = new URLSearchParams(window.location.search);
+  const eventId = urlParams.get("eventId");
+
+  const debug = (msg, obj) => {
+    console.log(msg, obj || "");
+    const d = document.getElementById("debug");
+    d.style.display = "block";
+    d.innerText += `\n${msg} ${obj ? JSON.stringify(obj, null, 2) : ""}`;
+  };
+
+  if (!eventId) {
+    document.getElementById("error").innerText = "Missing eventId in URL.";
+    document.getElementById("error").style.display = "block";
+    throw new Error("Missing eventId");
+  }
+
+  let scanLocked = false;
+
+  async function onScanSuccess(qrCodeMessage) {
+    if (scanLocked) return;
+
+    scanLocked = true;
+
+    const overlay = document.getElementById("scanner-overlay");
+    const resultDiv = document.getElementById("result");
+    const errorDiv = document.getElementById("error");
+
+    overlay.style.display = "flex";
+    resultDiv.style.display = "block";
+    resultDiv.innerText = "Checking in guest...";
+    errorDiv.style.display = "none";
+
+    debug("QR scanned:", qrCodeMessage);
+    debug("Current eventId:", eventId);
+
+    const regex = /https:\/\/www\.wixevents\.com\/check-in\/([A-Z0-9\-]+),([a-f0-9\-]+)/;
+    const match = qrCodeMessage.match(regex);
+
+    if (!match) {
+      errorDiv.innerText = "Invalid QR code format.";
       errorDiv.style.display = "block";
-      throw new Error("Missing eventId");
+      overlay.style.display = "none";
+      scanLocked = false;
+      debug("QR parse failed");
+      return;
     }
 
-    let scanLocked = false;
+    const scannedEventId = match[2];
+    debug("Scanned eventId:", scannedEventId);
 
-    function onScanSuccess(qrCodeMessage) {
-      if (scanLocked) {
-        return;
-      }
+    if (scannedEventId !== eventId) {
+      errorDiv.innerText = "This QR code is for a different event.";
+      errorDiv.style.display = "block";
+      overlay.style.display = "none";
+      scanLocked = false;
+      debug("Event mismatch");
+      return;
+    }
 
-      const overlay = document.getElementById('scanner-overlay');
-      scanLocked = true;
-      overlay.style.display = "flex";
-
-      const resultDiv = document.getElementById('result');
-      const errorDiv = document.getElementById('error');
-      resultDiv.innerText = "Checking in guest...";
-      resultDiv.style.display = "block";
-      errorDiv.style.display = "none";
-
-      // Regex to extract ticketId and eventId
-      const regex = /https:\/\/www\.wixevents\.com\/check-in\/([A-Z0-9\-]+),([a-f0-9\-]+)/;
-      const match = qrCodeMessage.match(regex);
-
-      if (!match) {
-        resultDiv.style.display = "none";
-        errorDiv.innerText = "Invalid QR code format.";
-        errorDiv.style.display = "block";
-        overlay.style.display = "none";
-        scanLocked = false;       
-        return;
-      }
-
-      const scannedEventId = match[2];
-
-      if (scannedEventId !== eventId) {
-        resultDiv.style.display = "none";
-        errorDiv.innerText = "This QR code is for a different event.";
-        errorDiv.style.display = "block";
-        overlay.style.display = "none";
-        scanLocked = false;    
-        return;
-      }
-
-      // Send full qrData as body
+    try {
       const body = JSON.stringify({ qrData: qrCodeMessage });
-      console.log("Body:", body);
+      debug("Request body:", body);
 
-      fetch("https://www.patriotsgplatform.com/_functions/check", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: body
-      })
-      .then(res => res.json())
-      .then(data => {
-        if (data.error) {
-          resultDiv.style.display = "none";
-          errorDiv.innerText = data.error || "Check-in failed.";
-          errorDiv.style.display = "block";
-        } else {
-          resultDiv.innerText = data.message || "Check-in successful!";
-          resultDiv.style.display = "block";
-          errorDiv.style.display = "none";
+      const res = await fetch(
+        "https://www.patriotsgplatform.com/_functions/check",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body
         }
-      })
-      .catch(err => {
-        console.error(err);
-        resultDiv.style.display = "none";
-        errorDiv.innerText = "Check-in failed due to a network error.";
-        errorDiv.style.display = "block";
-      })
-      .finally(() => {
-        setTimeout(() => {
-          scanLocked = false;
-          overlay.style.display = "none";
-          console.log("Scanner unlocked");
-        }, 5000);
-      });
-    }
+      );
 
-    const html5QrCode = new Html5Qrcode("reader");
-    html5QrCode.start(
-      { facingMode: "environment" },
-      { fps: 10, qrbox: { width: 300, height: 300 },
-        aspectRatio: 1.0
-    },
-      onScanSuccess
-    ).catch(err => {
-      console.error("Camera start error:", err);
-      const errorDiv = document.getElementById('error');
-      errorDiv.innerText = "Unable to access camera.";
+      debug("HTTP status:", res.status);
+
+      let data;
+      const text = await res.text();
+
+      debug("Raw response:", text);
+
+      try {
+        data = JSON.parse(text);
+      } catch (e) {
+        throw new Error("Invalid JSON response from server");
+      }
+
+      if (!res.ok) {
+        throw new Error(`HTTP Error ${res.status}`);
+      }
+
+      if (data.error) {
+        errorDiv.innerText = data.error;
+        errorDiv.style.display = "block";
+        resultDiv.style.display = "none";
+      } else {
+        resultDiv.innerText = data.message || "Check-in successful!";
+        resultDiv.style.display = "block";
+      }
+
+    } catch (err) {
+      console.error(err);
+
+      if (err.message.includes("JSON")) {
+        errorDiv.innerText = "Server returned invalid response.";
+      } else if (err.message.includes("HTTP")) {
+        errorDiv.innerText = "Server error during check-in.";
+      } else {
+        errorDiv.innerText = "Network error. Check connection or server.";
+      }
+
       errorDiv.style.display = "block";
-    });
-  </script>
+      resultDiv.style.display = "none";
+      debug("Error caught:", err.message);
+
+    } finally {
+      setTimeout(() => {
+        scanLocked = false;
+        overlay.style.display = "none";
+        debug("Scanner unlocked");
+      }, 3000);
+    }
+  }
+
+  const html5QrCode = new Html5Qrcode("reader");
+
+  html5QrCode.start(
+    { facingMode: "environment" },
+    {
+      fps: 10,
+      qrbox: { width: 300, height: 300 },
+      aspectRatio: 1.0
+    },
+    onScanSuccess
+  ).catch(err => {
+    console.error(err);
+    document.getElementById("error").innerText =
+      "Unable to access camera.";
+    document.getElementById("error").style.display = "block";
+  });
+
+</script>
 
 </body>
 </html>
