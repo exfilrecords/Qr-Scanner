@@ -69,6 +69,52 @@
     #result { background: var(--success-color); display:none; }
     #error { background: var(--error-color); display:none; }
 
+    #card {
+      display: none;
+      margin-top: 15px;
+      width: 100%;
+      max-width: 400px;
+      border-radius: 12px;
+      overflow: hidden;
+      background: #262626;
+    }
+
+    #card-status {
+      padding: 12px 15px;
+      font-size: 1.15rem;
+      font-weight: bold;
+      text-align: center;
+    }
+
+    #card.ok #card-status { background: var(--success-color); }
+    #card.refused #card-status { background: var(--error-color); }
+
+    #card-body { padding: 12px 15px 15px; }
+
+    #card-name {
+      font-size: 1.4rem;
+      font-weight: bold;
+      margin-bottom: 10px;
+      word-break: break-word;
+    }
+
+    .card-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 6px 0;
+      border-top: 1px solid #3a3a3a;
+    }
+
+    .card-row span:first-child { color: #aaa; }
+    .card-row span:last-child { text-align: right; word-break: break-word; }
+
+    #count {
+      margin-top: 12px;
+      font-size: 0.9rem;
+      color: #aaa;
+    }
+
     #debug {
       margin-top: 20px;
       font-size: 12px;
@@ -93,14 +139,31 @@
 
   <div id="result"></div>
   <div id="error"></div>
+
+  <div id="card">
+    <div id="card-status"></div>
+    <div id="card-body">
+      <div id="card-name"></div>
+      <div id="card-rows"></div>
+    </div>
+  </div>
+
+  <div id="count"></div>
   <div id="debug"></div>
 
 <script>
   const urlParams = new URLSearchParams(window.location.search);
   const eventId = urlParams.get("eventId");
+  // The site's check-in may ask for a token from the dashboard's scanner
+  // link. Sent only when the link has one.
+  const token = urlParams.get("token");
+  // Add ?debug=1 to the link to see the technical details of each scan.
+  const showDebug = urlParams.get("debug") === "1";
+  let checkedInCount = 0;
 
   const debug = (msg, obj) => {
     console.log(msg, obj || "");
+    if (!showDebug) return;
     const d = document.getElementById("debug");
     d.style.display = "block";
     d.innerText += `\n${msg} ${obj ? JSON.stringify(obj, null, 2) : ""}`;
@@ -113,6 +176,48 @@
   }
 
   let scanLocked = false;
+
+  function hideCard() {
+    document.getElementById("card").style.display = "none";
+  }
+
+  // Shows the ticket's details under a green or red status line.
+  function showCard(ok, status, ticket) {
+    const card = document.getElementById("card");
+    card.className = ok ? "ok" : "refused";
+    document.getElementById("card-status").textContent = status;
+    document.getElementById("card-name").textContent =
+      ticket.guestName || ticket.buyerName || "Guest";
+
+    const rows = [
+      ["Ticket type", ticket.type],
+      ["Ticket no.", ticket.number],
+      ["Price", ticket.price]
+    ];
+    if (ticket.guestName && ticket.buyerName && ticket.guestName !== ticket.buyerName) {
+      rows.push(["Bought by", ticket.buyerName]);
+    }
+
+    const box = document.getElementById("card-rows");
+    box.textContent = "";
+    rows.filter(([, value]) => value).forEach(([label, value]) => {
+      const row = document.createElement("div");
+      row.className = "card-row";
+      const l = document.createElement("span");
+      l.textContent = label;
+      const v = document.createElement("span");
+      v.textContent = value;
+      row.append(l, v);
+      box.appendChild(row);
+    });
+
+    card.style.display = "block";
+  }
+
+  function updateCount() {
+    document.getElementById("count").textContent =
+      `Checked in on this phone: ${checkedInCount}`;
+  }
 
   async function onScanSuccess(qrCodeMessage) {
     if (scanLocked) return;
@@ -127,6 +232,7 @@
     resultDiv.style.display = "block";
     resultDiv.innerText = "Checking in guest...";
     errorDiv.style.display = "none";
+    hideCard();
 
     debug("QR scanned:", qrCodeMessage);
     debug("Current eventId:", eventId);
@@ -156,7 +262,9 @@
     }
 
     try {
-      const body = JSON.stringify({ qrData: qrCodeMessage });
+      const payload = { qrData: qrCodeMessage };
+      if (token) payload.token = token;
+      const body = JSON.stringify(payload);
       debug("Request body:", body);
 
       const res = await fetch(
@@ -182,14 +290,36 @@
       }
 
       if (!res.ok) {
+        // Show the site's own reason when it gives one.
+        if (data && data.error) {
+          errorDiv.innerText = data.error;
+          errorDiv.style.display = "block";
+          resultDiv.style.display = "none";
+          return;
+        }
         throw new Error(`HTTP Error ${res.status}`);
       }
 
-      if (data.error) {
+      const ticket = data.ticket;
+      resultDiv.style.display = "none";
+
+      if (ticket && data.result === "Success") {
+        checkedInCount += 1;
+        updateCount();
+        showCard(true, "Checked in", ticket);
+      } else if (ticket && data.result === "AlreadyCheckedIn") {
+        showCard(false,
+          ticket.checkedInAt ? `Already checked in at ${ticket.checkedInAt}` : "Already checked in",
+          ticket);
+      } else if (ticket && data.result === "NotValid") {
+        showCard(false, "Cancelled or not valid", ticket);
+      } else if (data.error) {
+        // Older site code without ticket details.
         errorDiv.innerText = data.error;
         errorDiv.style.display = "block";
-        resultDiv.style.display = "none";
       } else {
+        checkedInCount += 1;
+        updateCount();
         resultDiv.innerText = data.message || "Check-in successful!";
         resultDiv.style.display = "block";
       }
